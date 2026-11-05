@@ -56,6 +56,10 @@
 	"Activity notification for MagentaCLOUD" : "Benachrichtigung über Aktivitäten auf Ihrer MagentaCLOUD",
 	"Your MagentaCLOUD status mail" : "Ihre MagentaCLOUD Status-Mail",
 	"Nearing your storage quota" : "Ihr Speicherplatz ist fast verbraucht",
+	"Your storage is almost full." : "Es ist fast kein Speicherplatz mehr verfügbar.",
+	"Your storage usage is high." : "Sie haben nur noch wenig Speicherplatz verfügbar.",
+	"Your storage has no quota limit." : "Sie haben unbegrenzten Speicherplatz.",
+	"of your storage space is still available." : "Ihres Speicherplatzes sind noch verfügbar.",
 	"shared" : "hat mit Ihnen",
 	"with you" : "geteilt",
 	"Order now" : "Jetzt bestellen",
@@ -80,7 +84,6 @@
 	"Your MagentaCLOUD storage is full. You cannot upload any more files. Free up storage space or expand your storage to continue uploading files." : "Ihr MagentaCLOUD-Speicher ist voll. Sie können keine weiteren Dateien hochladen. Machen Sie Speicherplatz frei oder erweitern Sie Ihren Speicher, um weiterhin Dateien hochladen zu können.",
 	"Expand Storage" : "Speicher erweitern",
 	"Empty recycle bin" : "Papierkorb leeren",
-	"%s of your storage space is still available." : "%s Ihres Speicherplatzes sind noch verfügbar.",
 	"Open Source licences" : "Open Source Lizenzen"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 

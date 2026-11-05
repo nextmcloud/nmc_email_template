@@ -204,7 +204,7 @@ EOF;
 			</td>
 			<td class="monthly-storage" style="width:50%;vertical-align:top;padding:32px 24px 24px 12px;text-align:center;font-family:sans-serif;font-size:14px;">
 				<div style="height:290px;box-sizing:border-box;text-align:center;background:#f1f1f1;padding:48px 24px 24px;">
-					<img src="{$home}/customapps/nmctheme/img/email/user-share.svg" alt="" style="display:block;width:48px;height:48px;margin:0 auto;">
+					<img src="{$home}/customapps/nmctheme/img/email/shared.png" alt="" style="display:block;width:48px;height:48px;margin:0 auto;">
 					<div style="margin:8px 0;">
 						<span style="font-size:24px;color:#e20074;">{$shareCount}</span>
 					</div>
