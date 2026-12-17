@@ -1,17 +1,18 @@
-<?xml version="1.0"?>
+<?xml version="1.0" encoding="UTF-8"?>
 <info>
 	<id>nmc_email_template</id>
-	<name>NMC E-Mail Template</name>
-	<description>Example E-Mail Template for Nextcloud</description>
-	<licence>AGPL</licence>
-	<author>Marius Blüm</author>
-	<version>33.0.1</version>
+	<name>MagentaCLOUD E-Mail Template</name>
+	<description>Provides customized MagentaCLOUD email templates for Nextcloud, including monthly status emails.</description>
+	<licence>AGPL-3.0-or-later</licence>
+	<author>Mauro Mura</author>
+	<version>35.0.0</version>
 	<namespace>NmcEmailTemplate</namespace>
 
 	<category>customization</category>
 
 	<dependencies>
-		<nextcloud min-version="30" max-version="34" />
+		<php min-version="8.3"/>
+		<nextcloud min-version="35" max-version="35"/>
 	</dependencies>
 
 	<types>

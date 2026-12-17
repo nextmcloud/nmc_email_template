@@ -1,7 +1,7 @@
 ###
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Author: Bernd rederlechner <bernd.rederlechner@t-systems.com>
+# Author: Bernd Rederlechner <bernd.rederlechner@t-systems.com>
 #
 # Builds a stable release package based on a release assembly
 # customisation-<version>-<increment>
@@ -21,11 +21,14 @@ on:
       branch:
         type: choice
         description: Branch to build a package from
-        options: 
+        required: true
+        default: stable35
+        options:
           - master
-          - stable32
+          - stable35
+
       increment:
-        description: 'Release increment'
+        description: Release increment
         required: true
         type: number
 
@@ -36,6 +39,7 @@ jobs:
       versionbranch: ${{ inputs.branch }}
       increment: ${{ inputs.increment }}
     secrets: inherit
+
   build-app:
     uses: nextmcloud/.github/.github/workflows/nmc-app-build.yml@master
     needs: check-app
@@ -43,5 +47,5 @@ jobs:
       appname: ${{ needs.check-app.outputs.appname }}
       branch: ${{ inputs.branch }}
       tag: ${{ needs.check-app.outputs.tag }}
-      prerelease: ${{ inputs.branch == 'master' && true || false }}
+      prerelease: ${{ inputs.branch == 'master' }}
     secrets: inherit

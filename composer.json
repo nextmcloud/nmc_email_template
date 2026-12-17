@@ -1,24 +1,33 @@
 {
     "name": "nextmcloud/nmc_email_template",
-    "description": "NMC E-Mail Template",
+    "description": "MagentaCLOUD E-Mail Templates",
     "type": "project",
-    "license": "AGPL",
+    "license": "AGPL-3.0-or-later",
     "authors": [
         {
             "name": "Marius Blüm"
         }
     ],
+    "require": {
+        "php": "^8.3"
+    },
     "config": {
         "optimize-autoloader": true,
-        "classmap-authoritative": true
+        "classmap-authoritative": true,
+        "platform": {
+            "php": "8.3.0"
+        }
     },
     "require-dev": {
-        "nextcloud/coding-standard": "^1.1",
+        "nextcloud/coding-standard": "^1.5",
         "phpunit/phpunit": "^9.6"
     },
     "scripts": {
-        "lint": "find . -name \\*.php -not -path './vendor/*' -print0 | xargs -0 -n1 php -l",
+        "lint": "find . -type f -name '*.php' -not -path './vendor/*' -not -path './vendor-bin/*' -not -path './node_modules/*' -print0 | xargs -0 -n1 php -l",
+        "lint:xml": "php -r 'exit(simplexml_load_file(\"appinfo/info.xml\") === false ? 1 : 0);'",
         "cs:check": "php-cs-fixer fix --dry-run --diff",
-        "cs:fix": "php-cs-fixer fix"
+        "cs:fix": "php-cs-fixer fix",
+        "test": "@test:unit",
+        "test:unit": "phpunit --configuration phpunit.xml.dist"
     }
 }
