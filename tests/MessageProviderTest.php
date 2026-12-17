@@ -10,6 +10,7 @@ namespace OCA\NmcEmailTemplate\Tests;
 
 use OCA\MonthlyStatusEmail\Db\NotificationTracker;
 use OCA\MonthlyStatusEmail\Service\MessageProvider as BaseMessageProvider;
+use OCA\NmcEmailTemplate\EMailTemplate;
 use OCA\NmcEmailTemplate\MessageProvider;
 use OCP\IAppConfig;
 use OCP\IConfig;
@@ -62,6 +63,8 @@ class MessageProviderTest extends TestCase {
 	private array $headings = [];
 
 	private ?string $subject = null;
+
+	private ?string $userLanguageOverride = null;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -130,7 +133,8 @@ class MessageProviderTest extends TestCase {
 			->method('getUserLanguage')
 			->willReturnCallback(
 				fn (IUser $user): string
-					=> $user === $this->user ? 'en' : 'de',
+					=> $this->userLanguageOverride
+						?? ($user === $this->user ? 'en' : 'de'),
 			);
 
 		$this->user
@@ -337,10 +341,12 @@ class MessageProviderTest extends TestCase {
 			),
 		);
 
-		$html = $this->getHtml();
-		$plain = $this->getPlainText();
+		$this->provider->writeClosing($this->template);
 
 		self::assertCount(1, $this->bodyTexts);
+
+		$html = $this->getHtml();
+		$plain = $this->getPlainText();
 
 		self::assertStringContainsString(
 			'<strong>' . $expectedPercentage . ' %</strong>',
@@ -450,6 +456,10 @@ class MessageProviderTest extends TestCase {
 			$this->storageInfo(-3, 250 * self::GB, 0),
 		);
 
+		$this->provider->writeClosing($this->template);
+
+		self::assertCount(1, $this->bodyTexts);
+
 		$html = $this->getHtml();
 		$plain = $this->getPlainText();
 
@@ -496,6 +506,10 @@ class MessageProviderTest extends TestCase {
 			$this->storageInfo($quota, self::GB, 10),
 		);
 
+		$this->provider->writeClosing($this->template);
+
+		self::assertCount(1, $this->bodyTexts);
+
 		self::assertSame(
 			$expected,
 			str_contains(
@@ -535,6 +549,10 @@ class MessageProviderTest extends TestCase {
 				'used' => 0,
 			],
 		);
+
+		$this->provider->writeClosing($this->template);
+
+		self::assertCount(1, $this->bodyTexts);
 
 		self::assertStringContainsString(
 			'<strong>100 %</strong>',
@@ -901,7 +919,7 @@ class MessageProviderTest extends TestCase {
 			MessageProvider::DEFAULT_MESSAGE,
 		);
 
-		self::assertCount(3, $this->bodyTexts);
+		self::assertCount(2, $this->bodyTexts);
 
 		$html = $this->getHtml();
 		$plain = $this->getPlainText();
@@ -955,5 +973,504 @@ class MessageProviderTest extends TestCase {
 			substr_count($html, '<tr'),
 			substr_count($html, '</tr>'),
 		);
+	}
+
+	public function testStorageSectionIsDeferredUntilShareMessage(): void {
+		$this->provider->writeStorageSpaceLeft(
+			$this->template,
+			$this->storageInfo(
+				100 * self::GB,
+				25 * self::GB,
+				25,
+			),
+		);
+
+		self::assertSame([], $this->bodyTexts);
+
+		$this->provider->writeShareMessage(
+			$this->template,
+			12,
+		);
+
+		self::assertCount(1, $this->bodyTexts);
+
+		$html = $this->getHtml();
+		$plain = $this->getPlainText();
+
+		self::assertStringContainsString(
+			'class="monthly-details"',
+			$html,
+		);
+
+		self::assertStringContainsString(
+			'<strong>75 %</strong>',
+			$html,
+		);
+
+		self::assertStringContainsString(
+			'You have shared 12 items.',
+			$html,
+		);
+
+		self::assertStringContainsString(
+			'Storage space: 25 GB used.',
+			$plain,
+		);
+
+		self::assertStringContainsString(
+			'You have shared 12 items.',
+			$plain,
+		);
+	}
+
+	public function testStorageSectionIsFlushedOnClosing(): void {
+		$this->provider->writeStorageWarning(
+			$this->template,
+			$this->storageInfo(
+				100 * self::GB,
+				95 * self::GB,
+				95,
+			),
+		);
+
+		self::assertSame([], $this->bodyTexts);
+
+		$this->provider->writeClosing($this->template);
+
+		self::assertCount(1, $this->bodyTexts);
+
+		$html = $this->getHtml();
+		$plain = $this->getPlainText();
+
+		self::assertStringContainsString(
+			'<strong>95 %</strong>',
+			$html,
+		);
+
+		self::assertStringContainsString(
+			'Your storage usage is high.',
+			$html,
+		);
+
+		self::assertStringContainsString(
+			'Storage space: 95 GB used.',
+			$plain,
+		);
+
+		self::assertStringNotContainsString(
+			self::SHARE_URL,
+			$html,
+		);
+
+		foreach (['table', 'div', 'td', 'tr'] as $tag) {
+			self::assertSame(
+				substr_count($html, '<' . $tag),
+				substr_count($html, '</' . $tag . '>'),
+				'Unbalanced HTML tag: ' . $tag,
+			);
+		}
+	}
+
+	public function testPendingStorageSectionIsNotRenderedTwice(): void {
+		$this->provider->writeStorageSpaceLeft(
+			$this->template,
+			$this->storageInfo(
+				100 * self::GB,
+				25 * self::GB,
+				25,
+			),
+		);
+
+		$this->provider->writeClosing($this->template);
+
+		self::assertCount(1, $this->bodyTexts);
+
+		$firstHtml = $this->getHtml();
+		$firstPlain = $this->getPlainText();
+
+		$this->provider->writeClosing($this->template);
+
+		self::assertCount(1, $this->bodyTexts);
+		self::assertSame($firstHtml, $this->getHtml());
+		self::assertSame($firstPlain, $this->getPlainText());
+	}
+
+	public function testClosingDoesNotRepeatRenderedMonthlyDetails(): void {
+		$this->provider->writeStorageSpaceLeft(
+			$this->template,
+			$this->storageInfo(
+				100 * self::GB,
+				25 * self::GB,
+				25,
+			),
+		);
+
+		$this->provider->writeShareMessage(
+			$this->template,
+			12,
+		);
+
+		self::assertCount(1, $this->bodyTexts);
+
+		$html = $this->getHtml();
+		$plain = $this->getPlainText();
+
+		$this->provider->writeClosing($this->template);
+
+		self::assertCount(1, $this->bodyTexts);
+		self::assertSame($html, $this->getHtml());
+		self::assertSame($plain, $this->getPlainText());
+	}
+
+	public function testPendingStorageSectionsAreIsolatedPerTemplate(): void {
+		$secondTemplate = $this->createMock(IEMailTemplate::class);
+
+		$secondBodyTexts = [];
+
+		$secondTemplate
+			->method('addBodyText')
+			->willReturnCallback(
+				static function (
+					string $html,
+					$plainText = '',
+				) use (&$secondBodyTexts): void {
+					$secondBodyTexts[] = [
+						'html' => $html,
+						'plain' => $plainText,
+					];
+				},
+			);
+
+		$this->provider->writeStorageSpaceLeft(
+			$this->template,
+			$this->storageInfo(
+				100 * self::GB,
+				25 * self::GB,
+				25,
+			),
+		);
+
+		$this->provider->writeStorageWarning(
+			$secondTemplate,
+			$this->storageInfo(
+				100 * self::GB,
+				95 * self::GB,
+				95,
+			),
+		);
+
+		self::assertSame([], $this->bodyTexts);
+		self::assertSame([], $secondBodyTexts);
+
+		$this->provider->writeShareMessage(
+			$secondTemplate,
+			42,
+		);
+
+		self::assertSame([], $this->bodyTexts);
+		self::assertCount(1, $secondBodyTexts);
+
+		$this->provider->writeShareMessage(
+			$this->template,
+			12,
+		);
+
+		self::assertCount(1, $this->bodyTexts);
+		self::assertCount(1, $secondBodyTexts);
+
+		$firstHtml = $this->getHtml();
+		$firstPlain = $this->getPlainText();
+
+		$secondHtml = $secondBodyTexts[0]['html'];
+		$secondPlain = $secondBodyTexts[0]['plain'];
+
+		self::assertStringContainsString(
+			'<strong>75 %</strong>',
+			$firstHtml,
+		);
+
+		self::assertStringContainsString(
+			'<strong>95 %</strong>',
+			$secondHtml,
+		);
+
+		self::assertStringContainsString(
+			'Storage space: 25 GB used.',
+			$firstPlain,
+		);
+
+		self::assertStringContainsString(
+			'Storage space: 95 GB used.',
+			$secondPlain,
+		);
+
+		self::assertStringContainsString(
+			'You have shared 12 items.',
+			$firstHtml,
+		);
+
+		self::assertStringContainsString(
+			'You have shared 42 items.',
+			$secondHtml,
+		);
+
+		self::assertStringNotContainsString(
+			'You have shared 42 items.',
+			$firstHtml,
+		);
+
+		self::assertStringNotContainsString(
+			'You have shared 12 items.',
+			$secondHtml,
+		);
+
+		$this->provider->writeClosing($this->template);
+		$this->provider->writeClosing($secondTemplate);
+
+		self::assertCount(1, $this->bodyTexts);
+		self::assertCount(1, $secondBodyTexts);
+	}
+
+	public function testStandaloneShareMessageHasBalancedHtml(): void {
+		$this->provider->writeShareMessage(
+			$this->template,
+			12,
+		);
+
+		self::assertCount(1, $this->bodyTexts);
+
+		$html = $this->getHtml();
+
+		self::assertStringContainsString(
+			'You have shared 12 items.',
+			$html,
+		);
+
+		self::assertStringContainsString(
+			self::SHARE_URL,
+			$html,
+		);
+
+		foreach (['table', 'div', 'td', 'tr'] as $tag) {
+			self::assertSame(
+				substr_count($html, '<' . $tag),
+				substr_count($html, '</' . $tag . '>'),
+				'Unbalanced HTML tag: ' . $tag,
+			);
+		}
+	}
+
+	/**
+	 * @dataProvider localizedStorageValueProvider
+	 */
+	public function testLocalizedStorageValues(
+		string $language,
+		int $usedBytes,
+		string $expectedValue,
+		string $unexpectedValue,
+	): void {
+		$user = $this->createMock(IUser::class);
+
+		$this->userLanguageOverride = $language;
+
+		$this->provider->setUser($user);
+
+		$this->provider->writeStorageSpaceLeft(
+			$this->template,
+			$this->storageInfo(
+				self::GB,
+				$usedBytes,
+				50,
+			),
+		);
+
+		$this->provider->writeClosing($this->template);
+
+		self::assertCount(1, $this->bodyTexts);
+
+		$html = $this->getHtml();
+		$plain = $this->getPlainText();
+
+		self::assertStringContainsString(
+			'>' . $expectedValue . '</span>',
+			$html,
+		);
+
+		self::assertStringContainsString(
+			'Storage space: ' . $expectedValue . ' MB used.',
+			$plain,
+		);
+
+		self::assertStringNotContainsString(
+			'>' . $unexpectedValue . '</span>',
+			$html,
+		);
+
+		self::assertStringNotContainsString(
+			'Storage space: ' . $unexpectedValue . ' MB used.',
+			$plain,
+		);
+	}
+
+	public static function localizedStorageValueProvider(): array {
+		return [
+			'German' => [
+				'de',
+				self::MB + self::MB / 2,
+				'1,5',
+				'1.5',
+			],
+			'German Germany' => [
+				'de_DE',
+				self::MB + self::MB / 2,
+				'1,5',
+				'1.5',
+			],
+			'German hyphenated locale' => [
+				'de-DE',
+				self::MB + self::MB / 2,
+				'1,5',
+				'1.5',
+			],
+			'English' => [
+				'en',
+				self::MB + self::MB / 2,
+				'1.5',
+				'1,5',
+			],
+			'British English' => [
+				'en_GB',
+				self::MB + self::MB / 2,
+				'1.5',
+				'1,5',
+			],
+			'American English' => [
+				'en_US',
+				self::MB + self::MB / 2,
+				'1.5',
+				'1,5',
+			],
+			'German integer value' => [
+				'de_DE',
+				50 * self::MB,
+				'50',
+				'50,0',
+			],
+			'English integer value' => [
+				'en_GB',
+				50 * self::MB,
+				'50',
+				'50.0',
+			],
+		];
+	}
+
+	/**
+	 * @dataProvider templateLanguageProvider
+	 */
+	public function testTemplateLanguageIsApplied(
+		string $language,
+	): void {
+		$user = $this->createMock(IUser::class);
+
+		$this->userLanguageOverride = $language;
+
+		$template = $this->createMock(EMailTemplate::class);
+
+		$template
+			->expects(self::once())
+			->method('setLanguage')
+			->with($language);
+
+		$this->provider->setUser($user);
+
+		$this->provider->writeStorageSpaceLeft(
+			$template,
+			$this->storageInfo(
+				100 * self::GB,
+				25 * self::GB,
+				25,
+			),
+		);
+
+		$this->provider->writeClosing($template);
+	}
+
+	public static function templateLanguageProvider(): array {
+		return [
+			'German' => ['de'],
+			'German Germany' => ['de_DE'],
+			'English' => ['en'],
+			'British English' => ['en_GB'],
+		];
+	}
+
+	public function testTemplateLanguageIsNotOverriddenWithoutUser(): void {
+		$template = $this->createMock(
+			EMailTemplate::class,
+		);
+
+		$template
+			->expects(self::never())
+			->method('setLanguage');
+
+		$this->provider->writeStorageSpaceLeft(
+			$template,
+			$this->storageInfo(
+				100 * self::GB,
+				25 * self::GB,
+				25,
+			),
+		);
+
+		$this->provider->writeClosing($template);
+	}
+
+	public function testTemplateLanguageChangesBetweenRecipients(): void {
+		$germanUser = $this->createMock(IUser::class);
+
+		$englishTemplate = $this->createMock(
+			EMailTemplate::class,
+		);
+
+		$germanTemplate = $this->createMock(
+			EMailTemplate::class,
+		);
+
+		$englishTemplate
+			->expects(self::once())
+			->method('setLanguage')
+			->with('en');
+
+		$germanTemplate
+			->expects(self::once())
+			->method('setLanguage')
+			->with('de');
+
+		$this->provider->setUser($this->user);
+
+		$this->provider->writeStorageSpaceLeft(
+			$englishTemplate,
+			$this->storageInfo(
+				100 * self::GB,
+				25 * self::GB,
+				25,
+			),
+		);
+
+		$this->provider->writeClosing($englishTemplate);
+
+		$this->provider->setUser($germanUser);
+
+		$this->provider->writeStorageSpaceLeft(
+			$germanTemplate,
+			$this->storageInfo(
+				100 * self::GB,
+				50 * self::GB,
+				50,
+			),
+		);
+
+		$this->provider->writeClosing($germanTemplate);
 	}
 }

@@ -35,6 +35,17 @@ class MessageProvider extends BaseMessageProvider {
 
 	private readonly string $entity;
 
+	private ?string $userLanguage = null;
+
+	/**
+	 * @var \WeakMap<IEMailTemplate, array{
+	 *     content: string,
+	 *     button: string,
+	 *     plainText: string
+	 * }>
+	 */
+	private readonly \WeakMap $pendingStorageSections;
+
 	public function __construct(
 		private readonly IURLGenerator $generator,
 		private IL10N $l,
@@ -51,6 +62,8 @@ class MessageProvider extends BaseMessageProvider {
 				'MagentaCLOUD',
 			),
 		);
+
+		$this->pendingStorageSections = new \WeakMap();
 	}
 
 	#[\Override]
@@ -61,10 +74,24 @@ class MessageProvider extends BaseMessageProvider {
 	}
 
 	private function setLanguageForUser(IUser $user): void {
+		$this->userLanguage = $this->l10nFactory->getUserLanguage($user);
+
 		$this->l = $this->l10nFactory->get(
 			self::APP_ID,
-			$this->l10nFactory->getUserLanguage($user),
+			$this->userLanguage,
 		);
+	}
+
+	private function applyTemplateLanguage(
+		IEMailTemplate $emailTemplate,
+	): void {
+		if (
+			$emailTemplate instanceof EMailTemplate
+			&& $this->userLanguage !== null
+			&& $this->userLanguage !== ''
+		) {
+			$emailTemplate->setLanguage($this->userLanguage);
+		}
 	}
 
 	private function escape(string|int|float $value): string {
@@ -77,6 +104,36 @@ class MessageProvider extends BaseMessageProvider {
 
 	private function getHomeUrl(): string {
 		return rtrim($this->generator->getAbsoluteURL('/'), '/');
+	}
+
+	private function formatStorageValue(
+		int|float|string $value,
+	): string {
+		if (is_string($value)) {
+			return $value;
+		}
+
+		$language = strtolower(
+			str_replace(
+				'-',
+				'_',
+				$this->userLanguage ?? $this->l->getLanguageCode(),
+			),
+		);
+
+		$decimalSeparator = $language === 'de'
+			|| str_starts_with($language, 'de_')
+			? ','
+			: '.';
+
+		$precision = floor($value) === (float)$value ? 0 : 1;
+
+		return number_format(
+			$value,
+			$precision,
+			$decimalSeparator,
+			'',
+		);
 	}
 
 	/**
@@ -115,6 +172,8 @@ class MessageProvider extends BaseMessageProvider {
 
 	#[\Override]
 	public function writeClosing(IEMailTemplate $emailTemplate): void {
+		$this->flushPendingStorageSection($emailTemplate);
+
 		// The closing is rendered by writeGenericMessage().
 	}
 
@@ -134,6 +193,8 @@ class MessageProvider extends BaseMessageProvider {
 		array $storageInfo,
 		string $type,
 	): void {
+		$this->applyTemplateLanguage($emailTemplate);
+
 		$quotaBytes = (int)$storageInfo['quota'];
 		$usedBytes = (int)$storageInfo['used'];
 
@@ -188,7 +249,10 @@ class MessageProvider extends BaseMessageProvider {
 		$plainText = [
 			$this->l->t(
 				'Storage space: %s %s used.',
-				[$usedSpace[0], $usedSpace[1]],
+				[
+					$this->formatStorageValue($usedSpace[0]),
+					$usedSpace[1],
+				],
 			),
 			$percentage !== null
 				? $percentage . ' % ' . $content
@@ -200,17 +264,17 @@ class MessageProvider extends BaseMessageProvider {
 				. ': ' . self::URL_STORAGE_PLANS;
 		}
 
-		$emailTemplate->addBodyText(
-			$this->buildStorageHtml(
+		$this->pendingStorageSections[$emailTemplate] = [
+			'content' => $this->buildStorageHtml(
 				$storage,
 				$usedSpace,
 				$quota,
 				$percentage,
 				$content,
-				$expandable,
 			),
-			implode("\n", $plainText),
-		);
+			'button' => $expandable,
+			'plainText' => implode("\n", $plainText),
+		];
 	}
 
 	private function buildButton(string $url, string $label): string {
@@ -232,12 +296,19 @@ class MessageProvider extends BaseMessageProvider {
 		array $quota,
 		?int $percentage,
 		string $content,
-		string $expandable,
 	): string {
 		$storage = $this->escape($storage);
-		$usedValue = $this->escape($usedSpace[0]);
+
+		$usedValue = $this->escape(
+			$this->formatStorageValue($usedSpace[0]),
+		);
+
 		$usedUnit = $this->escape($usedSpace[1]);
-		$quotaValue = $this->escape($quota[0]);
+
+		$quotaValue = $this->escape(
+			$this->formatStorageValue($quota[0]),
+		);
+
 		$quotaUnit = $this->escape($quota[1]);
 		$content = $this->escape($content);
 
@@ -246,24 +317,156 @@ class MessageProvider extends BaseMessageProvider {
 			: '';
 
 		return <<<HTML
-<div class="content" style="max-width:600px;margin:0 auto;">
-	<table class="monthly-details" role="presentation" border="0" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:separate;">
-		<tr>
-			<td class="monthly-storage" style="width:50%;vertical-align:top;padding:32px 12px 24px 24px;font-family:sans-serif;font-size:14px;">
-				<div style="height:290px;box-sizing:border-box;text-align:center;background:#f1f1f1;padding:48px 24px 24px;">
-					<span style="font-size:32px;color:#e20074;">{$usedValue}</span>
-					<span style="font-size:16px;">{$usedUnit}</span>
-					<div style="margin:16px 0;border-top:1px solid #191919;padding-top:6px;">
-						<span style="font-size:32px;">{$quotaValue}</span>
-						<span style="font-size:16px;">{$quotaUnit}</span>
-					</div>
-					<span style="font-weight:bold;">{$storage}</span>
-					<p style="font-size:12px;margin:8px 0 16px;">
-						{$percentageHtml}{$content}
-					</p>
-					{$expandable}
-				</div>
+<span style="font-size:32px;color:#e20074;">{$usedValue}</span>
+<span style="font-size:16px;">{$usedUnit}</span>
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" style="width:100%;">
+	<tr>
+		<td height="16" style="height:16px;font-size:0;line-height:0;">&nbsp;</td>
+	</tr>
+	<tr>
+		<td style="border-top:1px solid #191919;padding-top:6px;text-align:center;">
+			<span style="font-size:32px;">{$quotaValue}</span>
+			<span style="font-size:16px;">{$quotaUnit}</span>
+		</td>
+	</tr>
+	<tr>
+		<td height="16" style="height:16px;font-size:0;line-height:0;">&nbsp;</td>
+	</tr>
+</table>
+<span style="font-weight:bold;">{$storage}</span>
+<p style="font-size:12px;line-height:18px;margin:8px 0 0;">
+	{$percentageHtml}{$content}
+</p>
 HTML;
+	}
+
+	private function buildShareHtml(
+		string $imageUrl,
+		int $shareCount,
+		string $share,
+		string $content1,
+		string $content2,
+	): string {
+		$imageUrl = $this->escape($imageUrl);
+		$share = $this->escape($share);
+		$content1 = $this->escape($content1);
+		$content2 = $this->escape($content2);
+
+		return <<<HTML
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" style="width:100%;">
+	<tr>
+		<td align="center">
+			<img src="{$imageUrl}" width="48" height="48" alt="" style="display:block;width:48px;height:48px;border:0;">
+		</td>
+	</tr>
+	<tr>
+		<td align="center" style="padding:8px 0 12px;">
+			<span style="font-size:24px;color:#e20074;">{$shareCount}</span>
+		</td>
+	</tr>
+</table>
+<span style="font-weight:bold;">{$share}</span>
+<p style="font-size:12px;line-height:18px;margin:8px 0 0;">
+	{$content1} {$shareCount} {$content2}
+</p>
+HTML;
+	}
+
+	/**
+	 * @param array{
+	 *     content: string,
+	 *     button: string,
+	 *     plainText: string
+	 * } $storage
+	 * @param array{
+	 *     content: string,
+	 *     button: string,
+	 *     plainText: string
+	 * } $share
+	 */
+	private function buildMonthlyDetailsHtml(
+		array $storage,
+		array $share,
+	): string {
+		return <<<HTML
+<div class="content" style="max-width:600px;margin:0 auto;">
+	<table role="presentation" border="0" cellpadding="0" cellspacing="0" style="width:100%;">
+		<tr>
+			<td style="padding:32px 24px 24px;">
+				<table class="monthly-details" role="presentation" border="0" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:separate;table-layout:fixed;">
+					<tr>
+						<td class="monthly-storage" bgcolor="#f1f1f1" style="width:48%;vertical-align:top;text-align:center;background:#f1f1f1;padding:32px 16px 16px;font-family:sans-serif;font-size:14px;">
+							{$storage['content']}
+						</td>
+						<td width="24" style="width:24px;font-size:0;line-height:0;">&nbsp;</td>
+						<td class="monthly-shares" bgcolor="#f1f1f1" style="width:48%;vertical-align:top;text-align:center;background:#f1f1f1;padding:32px 16px 16px;font-family:sans-serif;font-size:14px;">
+							{$share['content']}
+						</td>
+					</tr>
+					<tr>
+						<td bgcolor="#f1f1f1" align="center" valign="bottom" style="background:#f1f1f1;padding:8px 16px 24px;font-family:sans-serif;font-size:14px;">
+							{$storage['button']}
+						</td>
+						<td width="24" style="width:24px;font-size:0;line-height:0;">&nbsp;</td>
+						<td bgcolor="#f1f1f1" align="center" valign="bottom" style="background:#f1f1f1;padding:8px 16px 24px;font-family:sans-serif;font-size:14px;">
+							{$share['button']}
+						</td>
+					</tr>
+				</table>
+			</td>
+		</tr>
+	</table>
+</div>
+HTML;
+	}
+
+	/**
+	 * @param array{
+	 *     content: string,
+	 *     button: string,
+	 *     plainText: string
+	 * } $section
+	 */
+	private function buildStandaloneSectionHtml(
+		array $section,
+	): string {
+		return <<<HTML
+<table class="monthly-details" role="presentation" border="0" cellpadding="0" cellspacing="0" style="width:100%;">
+	<tr>
+		<td style="padding:32px 24px 24px;">
+			<table role="presentation" border="0" cellpadding="0" cellspacing="0" style="width:100%;background:#f1f1f1;">
+				<tr>
+					<td bgcolor="#f1f1f1" align="center" style="background:#f1f1f1;padding:32px 24px 16px;font-family:sans-serif;font-size:14px;">
+						{$section['content']}
+					</td>
+				</tr>
+				<tr>
+					<td bgcolor="#f1f1f1" align="center" style="background:#f1f1f1;padding:8px 24px 24px;font-family:sans-serif;font-size:14px;">
+						{$section['button']}
+					</td>
+				</tr>
+			</table>
+		</td>
+	</tr>
+</table>
+HTML;
+	}
+
+	private function flushPendingStorageSection(
+		IEMailTemplate $emailTemplate,
+	): void {
+		if (!isset($this->pendingStorageSections[$emailTemplate])) {
+			return;
+		}
+
+		$storage = $this->pendingStorageSections[$emailTemplate];
+
+		$emailTemplate->addBodyText(
+			$this->buildStandaloneSectionHtml($storage),
+			$storage['plainText'],
+		);
+
+		unset($this->pendingStorageSections[$emailTemplate]);
 	}
 
 	#[\Override]
@@ -319,6 +522,9 @@ HTML;
 		IEMailTemplate $emailTemplate,
 		string $name,
 	): void {
+		$this->applyTemplateLanguage($emailTemplate);
+		$this->flushPendingStorageSection($emailTemplate);
+
 		$emailTemplate->addHeading(
 			$this->l->t('Welcome %s!', [$name]),
 		);
@@ -353,6 +559,8 @@ HTML;
 		IEMailTemplate $emailTemplate,
 		int $shareCount,
 	): void {
+		$this->applyTemplateLanguage($emailTemplate);
+
 		$shareCount = max(0, $shareCount);
 
 		$shareUrl = $this->generator->linkToRouteAbsolute(
@@ -360,12 +568,10 @@ HTML;
 			['view' => 'sharingout'],
 		);
 
-		$imageUrl = $this->escape(
-			$this->generator->getAbsoluteURL(
-				$this->generator->imagePath(
-					self::THEME_APP_ID,
-					'email/shared.png',
-				),
+		$imageUrl = $this->generator->getAbsoluteURL(
+			$this->generator->imagePath(
+				self::THEME_APP_ID,
+				'email/shared.png',
 			),
 		);
 
@@ -376,45 +582,51 @@ HTML;
 		);
 		$myShare = $this->l->t('My share');
 
-		$plainText = sprintf(
-			"%s\n%s %d %s\n%s: %s",
-			$share,
-			$content1,
-			$shareCount,
-			$content2,
-			$myShare,
-			$shareUrl,
-		);
+		$shareSection = [
+			'content' => $this->buildShareHtml(
+				$imageUrl,
+				$shareCount,
+				$share,
+				$content1,
+				$content2,
+			),
+			'button' => $this->buildButton(
+				$shareUrl,
+				$myShare,
+			),
+			'plainText' => sprintf(
+				"%s\n%s %d %s\n%s: %s",
+				$share,
+				$content1,
+				$shareCount,
+				$content2,
+				$myShare,
+				$shareUrl,
+			),
+		];
 
-		$share = $this->escape($share);
-		$content1 = $this->escape($content1);
-		$content2 = $this->escape($content2);
+		if (!isset($this->pendingStorageSections[$emailTemplate])) {
+			$emailTemplate->addBodyText(
+				$this->buildStandaloneSectionHtml($shareSection),
+				$shareSection['plainText'],
+			);
 
-		$shareButton = $this->buildButton(
-			$shareUrl,
-			$myShare,
-		);
+			return;
+		}
+
+		$storageSection = $this->pendingStorageSections[$emailTemplate];
 
 		$emailTemplate->addBodyText(
-			<<<HTML
-			</td>
-			<td class="monthly-storage" style="width:50%;vertical-align:top;padding:32px 24px 24px 12px;text-align:center;font-family:sans-serif;font-size:14px;">
-				<div style="height:290px;box-sizing:border-box;text-align:center;background:#f1f1f1;padding:48px 24px 24px;">
-					<img src="{$imageUrl}" alt="" style="display:block;width:48px;height:48px;margin:0 auto;">
-					<div style="margin:8px 0;">
-						<span style="font-size:24px;color:#e20074;">{$shareCount}</span>
-					</div>
-					<span style="font-weight:bold;">{$share}</span>
-					<p style="font-size:12px;margin:8px 0 16px;">{$content1} {$shareCount} {$content2}</p>
-					{$shareButton}
-				</div>
-			</td>
-		</tr>
-	</table>
-</div>
-HTML,
-			$plainText,
+			$this->buildMonthlyDetailsHtml(
+				$storageSection,
+				$shareSection,
+			),
+			$storageSection['plainText']
+				. "\n\n"
+				. $shareSection['plainText'],
 		);
+
+		unset($this->pendingStorageSections[$emailTemplate]);
 	}
 
 	/**
@@ -486,6 +698,8 @@ HTML,
 		int $messageId,
 	): void {
 		$this->setUser($user);
+		$this->applyTemplateLanguage($emailTemplate);
+		$this->flushPendingStorageSection($emailTemplate);
 
 		$content = $this->getContent($messageId);
 

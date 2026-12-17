@@ -15,6 +15,33 @@ class EMailTemplate extends ParentTemplate {
 	private const string LOGO_PATH = 'telekom/tlogocarrier.png';
 	private const string LOGO_CID = 'logo';
 
+	private const array INLINE_IMAGE_ASSETS = [
+		'logo' => [
+			'appId' => self::THEME_APP_ID,
+			'path' => self::LOGO_PATH,
+		],
+		'shared' => [
+			'appId' => self::THEME_APP_ID,
+			'path' => 'email/shared.png',
+		],
+		'checkmark' => [
+			'appId' => self::THEME_APP_ID,
+			'path' => 'email/checkmark.png',
+		],
+		'mobile' => [
+			'appId' => self::THEME_APP_ID,
+			'path' => 'email/mobile.png',
+		],
+		'computer' => [
+			'appId' => self::THEME_APP_ID,
+			'path' => 'email/computer.png',
+		],
+		'welcome-banner' => [
+			'appId' => self::APP_ID,
+			'path' => 'welcome-banner.png',
+		],
+	];
+
 	protected string $urlPath = '';
 	protected string $bodyText = '%s';
 
@@ -472,15 +499,15 @@ EOF;
 		$this->headerAdded = true;
 	}
 
-	/**
-	 * Resolves the local Telekom logo path.
-	 */
-	protected function resolveLogoPath(): ?string {
+	protected function resolveImagePath(
+		string $appId,
+		string $imagePath,
+	): ?string {
 		try {
 			$appManager = Server::get(IAppManager::class);
-			$appPath = $appManager->getAppPath(self::THEME_APP_ID);
+			$appPath = $appManager->getAppPath($appId);
 
-			return $appPath . '/img/' . self::LOGO_PATH;
+			return $appPath . '/img/' . $imagePath;
 		} catch (
 			\OCP\App\AppPathNotFoundException
 			|\Psr\Container\ContainerExceptionInterface $e
@@ -489,54 +516,80 @@ EOF;
 		}
 	}
 
+	protected function resolveLogoPath(): ?string {
+		return $this->resolveImagePath(
+			self::THEME_APP_ID,
+			self::LOGO_PATH,
+		);
+	}
+
 	/**
-	 * Renders the email with the Telekom logo embedded as an inline image.
+	 * Renders the email with known MagentaCLOUD image assets
+	 * embedded as inline images.
 	 *
-	 * Falls back to the external logo URL if the image cannot be loaded.
+	 * Falls back to the original image URLs if the corresponding
+	 * local files cannot be loaded.
 	 */
 	public function renderHtmlWithInlineImages(): string {
 		$html = $this->renderHtml();
 		$this->inlineImages = [];
 
-		if ($this->nmcLogoUrl === null) {
-			return $html;
+		foreach (self::INLINE_IMAGE_ASSETS as $cid => $asset) {
+			if ($cid === self::LOGO_CID) {
+				$imageUrl = $this->nmcLogoUrl;
+			} else {
+				$imageUrl = $this->getImageUrl(
+					$asset['appId'],
+					$asset['path'],
+				);
+			}
+
+			if ($imageUrl === null || $imageUrl === '') {
+				continue;
+			}
+
+			$escapedUrl = $this->escape($imageUrl);
+			$imageSrc = 'src="' . $escapedUrl . '"';
+
+			if (!str_contains($html, $imageSrc)) {
+				continue;
+			}
+
+			$imagePath = $cid === self::LOGO_CID
+				? $this->resolveLogoPath()
+				: $this->resolveImagePath(
+					$asset['appId'],
+					$asset['path'],
+				);
+
+			if (
+				$imagePath === null
+				|| !is_file($imagePath)
+				|| !is_readable($imagePath)
+			) {
+				continue;
+			}
+
+			$content = file_get_contents($imagePath);
+
+			if ($content === false || $content === '') {
+				continue;
+			}
+
+			$this->inlineImages[] = [
+				'name' => $cid,
+				'content' => $content,
+				'mimeType' => 'image/png',
+			];
+
+			$html = str_replace(
+				$imageSrc,
+				'src="cid:' . $cid . '"',
+				$html,
+			);
 		}
 
-		$logoSrc = 'src="' . $this->escape($this->nmcLogoUrl) . '"';
-		$position = strpos($html, $logoSrc);
-
-		if ($position === false) {
-			return $html;
-		}
-
-		$logoPath = $this->resolveLogoPath();
-
-		if (
-			$logoPath === null
-			|| !is_file($logoPath)
-			|| !is_readable($logoPath)
-		) {
-			return $html;
-		}
-
-		$content = file_get_contents($logoPath);
-
-		if ($content === false || $content === '') {
-			return $html;
-		}
-
-		$this->inlineImages[] = [
-			'name' => self::LOGO_CID,
-			'content' => $content,
-			'mimeType' => 'image/png',
-		];
-
-		return substr_replace(
-			$html,
-			'src="cid:' . self::LOGO_CID . '"',
-			$position,
-			strlen($logoSrc),
-		);
+		return $html;
 	}
 
 	/**
