@@ -709,6 +709,33 @@ EOF;
 		$this->bodyOpened = true;
 	}
 
+	/**
+	 * @param string|bool $plainText
+	 */
+	private function addPasswordMailBodyText(
+		string $text,
+		$plainText = '',
+	): void {
+		$originalBodyText = $this->bodyText;
+		$isPassword = $text === ($this->data['password'] ?? null);
+
+		if ($isPassword) {
+			$this->bodyText = <<<EOF
+<div style="margin:0 24px 24px;padding:20px;background:#f1f1f1;border-radius:4px;text-align:center;font-family:sans-serif;font-size:20px;font-weight:bold;color:#191919;word-break:break-word;white-space:pre-wrap;">%s</div>
+EOF;
+		} else {
+			$this->bodyText = <<<EOF
+<div style="padding:0 24px 16px;font-family:sans-serif;font-size:14px;line-height:1.5;color:#191919;">%s</div>
+EOF;
+		}
+
+		try {
+			parent::addBodyText($text, $plainText);
+		} finally {
+			$this->bodyText = $originalBodyText;
+		}
+	}
+
 	#[\Override]
 	public function addBodyText(string $text, $plainText = ''): void {
 		if ($this->footerAdded) {
@@ -738,6 +765,11 @@ EOF;
 		$plain = $plainText === '' ? $text : $plainText;
 
 		switch ($this->emailId) {
+			case 'sharebymail.RecipientPasswordNotification':
+			case 'sharebymail.OwnerPasswordNotification':
+				$this->addPasswordMailBodyText($text, $plainText);
+				return;
+
 			case 'settings.Welcome':
 				$this->appendTemplateOnce(
 					'welcome',
