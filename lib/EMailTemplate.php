@@ -401,23 +401,48 @@ EOF;
 
 		$mainText = $isInternalShare ? $heading : '';
 		$detailsHtml = '';
+		$shareL10n = null;
+
+		if ($isInternalShare) {
+			$language = $this->nmcLanguage
+				?? $this->l10nFactory->findLanguage();
+
+			$shareL10n = $this->l10nFactory->get(
+				'sharebymail',
+				$language !== '' ? $language : null,
+			);
+
+			// Internal share notifications provide the expiration date
+			// as template data without adding a corresponding list item.
+			$expiration = $this->data['expiration'] ?? null;
+
+			if ($expiration instanceof \DateTimeInterface) {
+				$dateString = (string)$shareL10n->l(
+					'date',
+					$expiration,
+					['width' => 'medium'],
+				);
+
+				$this->addBodyListItem(
+					$shareL10n->t(
+						'This share is valid until %s at midnight',
+						[$dateString],
+					),
+					$shareL10n->t('Expiration:'),
+				);
+			}
+		}
 
 		foreach ($this->shareRecipientContent as $item) {
 			// Internal share notifications provide the note as body text
 			// instead of a list item.
-			if ($isInternalShare && $item['type'] === 'text') {
+			if ($shareL10n !== null && $item['type'] === 'text') {
 				if ($item['text'] === '') {
 					continue;
 				}
 
-				$language = $this->nmcLanguage
-					?? $this->l10nFactory->findLanguage();
-
 				$item['type'] = 'list';
-				$item['meta'] = $this->l10nFactory->get(
-					'sharebymail',
-					$language !== '' ? $language : null,
-				)->t('Note:');
+				$item['meta'] = $shareL10n->t('Note:');
 			}
 
 			if ($item['type'] === 'text') {
