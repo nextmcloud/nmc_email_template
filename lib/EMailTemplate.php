@@ -397,10 +397,29 @@ EOF;
 			$this->shareRecipientHeading ?? $this->subject,
 		);
 
-		$mainText = '';
+		$isInternalShare = $this->emailId === 'files_sharing.RecipientNotification';
+
+		$mainText = $isInternalShare ? $heading : '';
 		$detailsHtml = '';
 
 		foreach ($this->shareRecipientContent as $item) {
+			// Internal share notifications provide the note as body text
+			// instead of a list item.
+			if ($isInternalShare && $item['type'] === 'text') {
+				if ($item['text'] === '') {
+					continue;
+				}
+
+				$language = $this->nmcLanguage
+					?? $this->l10nFactory->findLanguage();
+
+				$item['type'] = 'list';
+				$item['meta'] = $this->l10nFactory->get(
+					'sharebymail',
+					$language !== '' ? $language : null,
+				)->t('Note:');
+			}
+
 			if ($item['type'] === 'text') {
 				$text = $this->escape($item['text']);
 
