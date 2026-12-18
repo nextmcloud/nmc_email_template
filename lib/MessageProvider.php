@@ -209,9 +209,9 @@ class MessageProvider extends BaseMessageProvider {
 		$storage = $this->l->t('Storage');
 
 		$content = match ($type) {
-			self::STORAGE_FULL => $this->l->t(
-				'Your storage is almost full.',
-			),
+			self::STORAGE_FULL => $quotaBytes > 0 && $usedBytes >= $quotaBytes
+				? $this->l->t('Your storage quota is full')
+				: $this->l->t('Your storage is almost full.'),
 			self::STORAGE_WARNING => $this->l->t(
 				'Your storage usage is high.',
 			),
@@ -759,7 +759,7 @@ HTML;
 			<<<HTML
 <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="border-collapse:separate;width:100%;">
 	<tr>
-		<td style="font-family:sans-serif;font-size:14px;vertical-align:top;">
+		<td style="font-family:sans-serif;font-size:14px;vertical-align:top;padding:0 24px;">
 			<p style="font-weight:bold;margin:32px 0 16px;">{$hello} {$username},</p>
 			{$paragraph1}
 			{$paragraph2}
