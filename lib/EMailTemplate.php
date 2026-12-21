@@ -762,9 +762,11 @@ EOF;
 			return;
 		}
 
-		$this->htmlBody .= $this->isShareNoteMail()
-			? $this->shareNoteBodyBegin
-			: $this->bodyBegin;
+		$this->htmlBody .= match (true) {
+			$this->isShareNoteMail() => $this->shareNoteBodyBegin,
+			$this->emailId === 'settings.TestEmail' => '<div style="box-sizing:border-box;display:block;margin:0 auto;max-width:600px;padding:0 24px 24px;">',
+			default => $this->bodyBegin,
+		};
 
 		$this->bodyOpened = true;
 	}
