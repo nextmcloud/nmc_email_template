@@ -24,6 +24,7 @@ class EMailTemplateTest extends TestCase {
 	private IURLGenerator&MockObject $urlGenerator;
 	private IFactory&MockObject $l10nFactory;
 	private IL10N&MockObject $l10n;
+	private string $languageCode = 'en';
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -90,7 +91,7 @@ class EMailTemplateTest extends TestCase {
 
 		$this->l10n
 			->method('getLanguageCode')
-			->willReturn('en');
+			->willReturnCallback(fn (): string => $this->languageCode);
 
 		$this->l10nFactory
 			->method('findLanguage')
@@ -265,6 +266,11 @@ class EMailTemplateTest extends TestCase {
 
 		$html = $template->renderHtml();
 		$text = $template->renderText();
+
+		self::assertStringContainsString(
+			'<div style="box-sizing:border-box;display:block;margin:0 auto;max-width:600px;padding:0 24px 24px;">',
+			$html,
+		);
 
 		self::assertSame(
 			'MagentaCLOUD Test',
@@ -486,6 +492,100 @@ class EMailTemplateTest extends TestCase {
 		$this->assertCompleteHtml($html);
 	}
 
+	/**
+	 * @dataProvider quotaStorageFormattingProvider
+	 */
+	public function testQuotaStorageFormatting(
+		string $language,
+		int $usedBytes,
+		int $quotaBytes,
+		float $percentage,
+		string $expectedUsed,
+		string $expectedQuota,
+		int $expectedPercentage,
+	): void {
+		$this->languageCode = $language;
+
+		$template = $this->createTemplate(
+			'quota_warning.Notification',
+			[
+				'displayName' => 'Max Mustermann',
+				'quota' => $percentage,
+				'quotaBytes' => $quotaBytes,
+				'used' => $usedBytes,
+			],
+			$language,
+		);
+
+		$template->addHeader();
+		$template->addHeading('Storage warning');
+		$template->addBodyText('Storage overview');
+
+		$html = $template->renderHtml();
+
+		$visibleText = html_entity_decode(
+			strip_tags($html),
+			ENT_QUOTES | ENT_HTML5,
+			'UTF-8',
+		);
+
+		$visibleText = preg_replace(
+			'/\s+/u',
+			' ',
+			str_replace("\u{00A0}", ' ', $visibleText),
+		);
+
+		self::assertStringContainsString($expectedUsed, $visibleText);
+		self::assertStringContainsString($expectedQuota, $visibleText);
+		self::assertStringContainsString(
+			'<strong>' . $expectedPercentage . '%</strong>',
+			$html,
+		);
+
+		$this->assertCompleteHtml($html);
+	}
+
+	public static function quotaStorageFormattingProvider(): array {
+		return [
+			'small quota in English' => [
+				'en',
+				(int)(512.5 * 1024 ** 2),
+				900 * 1024 ** 2,
+				56.94,
+				'512.5 MB',
+				'900 MB',
+				57,
+			],
+			'fractional quota in German' => [
+				'de_DE',
+				(int)(512.5 * 1024 ** 2),
+				(int)(1.5 * 1024 ** 3),
+				33.37,
+				'512,5 MB',
+				'1,5 GB',
+				33,
+			],
+			'large quota in English' => [
+				'en',
+				(int)(6.5 * 1024 ** 3),
+				(int)(7.5 * 1024 ** 3),
+				86.67,
+				'6.5 GB',
+				'7.5 GB',
+				87,
+			],
+			'exceeded quota in German' => [
+				'de_DE',
+				(int)(996.125 * 1024 ** 2),
+				900 * 1024 ** 2,
+				110.68,
+				'996,1 MB',
+				'900 MB',
+				100,
+			],
+		];
+	}
+
 	public static function quotaWarningProvider(): array {
 		return [
 			'90 percent' => [
@@ -644,19 +744,44 @@ class EMailTemplateTest extends TestCase {
 	public function testShareNote(string $emailId): void {
 		$template = $this->createTemplate($emailId);
 
+		$heading = 'New note for Research & "Development" <draft>';
+		$note = 'Please review this document.';
+		$buttonText = 'Open shared item';
+		$link = self::BASE_URL . '/s/testshare?view=files&mode=read';
+
+		$htmlHeading = $emailId === 'shareByMail.sendNote'
+			? htmlspecialchars($heading, ENT_QUOTES, 'UTF-8')
+			: $heading;
+
 		$template->addHeader();
-		$template->addHeading('New note');
-		$template->addBodyText('Please review this document.');
+		$template->addHeading($htmlHeading, $heading . ':');
+		$template->addBodyText($note);
+		$template->addBodyButton($buttonText, $link);
 
 		$html = $template->renderHtml();
 		$text = $template->renderText();
 
+		$escapedHeading = htmlspecialchars($heading, ENT_QUOTES, 'UTF-8');
+		$escapedLink = htmlspecialchars($link, ENT_QUOTES, 'UTF-8');
+
+		self::assertStringContainsString($escapedHeading . ':', $html);
+		self::assertStringNotContainsString('&amp;amp;', $html);
+		self::assertStringNotContainsString('<draft>', $html);
+		self::assertStringContainsString($heading . ':', $text);
+
+		self::assertStringContainsString(
+			'href="' . $escapedLink . '"',
+			$html,
+		);
+		self::assertSame(
+			1,
+			substr_count($html, 'href="' . $escapedLink . '"'),
+		);
+		self::assertStringContainsString($link, $text);
+
 		foreach ([$html, $text] as $content) {
-			self::assertStringContainsString('New note', $content);
-			self::assertStringContainsString(
-				'Please review this document.',
-				$content,
-			);
+			self::assertStringContainsString($note, $content);
+			self::assertStringContainsString($buttonText, $content);
 		}
 
 		$this->assertCompleteHtml($html);
@@ -964,6 +1089,175 @@ class EMailTemplateTest extends TestCase {
 		}
 
 		return $path;
+	}
+
+	/**
+	 * @dataProvider passwordNotificationProvider
+	 */
+	public function testPasswordNotification(string $emailId): void {
+		$password = 'test<&>123';
+
+		$template = $this->createTemplate(
+			$emailId,
+			[
+				'filename' => 'document.pdf',
+				'password' => $password,
+			],
+		);
+
+		$template->addHeader();
+		$template->addHeading('Password to access document.pdf');
+		$template->addBodyText('This is the password:');
+		$template->addBodyText($password);
+
+		$html = $template->renderHtml();
+		$text = $template->renderText();
+
+		$escapedPassword = htmlspecialchars(
+			$password,
+			ENT_QUOTES | ENT_SUBSTITUTE,
+			'UTF-8',
+		);
+
+		self::assertStringContainsString(
+			'white-space:pre-wrap;">' . $escapedPassword . '</div>',
+			$html,
+		);
+		self::assertStringNotContainsString($password, $html);
+		self::assertStringContainsString($password, $text);
+		self::assertStringContainsString('This is the password:', $html);
+		self::assertStringContainsString('This is the password:', $text);
+
+		$this->assertCompleteHtml($html);
+	}
+
+	public static function passwordNotificationProvider(): array {
+		return [
+			'recipient password' => [
+				'sharebymail.RecipientPasswordNotification',
+			],
+			'owner password' => [
+				'sharebymail.OwnerPasswordNotification',
+			],
+		];
+	}
+
+	public function testInternalShareNoteAndExpiration(): void {
+		$expiration = new \DateTime('2027-12-21');
+		$link = self::BASE_URL . '/files/123';
+		$note = 'Please review this document.';
+
+		$this->l10n
+			->expects($this->once())
+			->method('l')
+			->with('date', $expiration, ['width' => 'medium'])
+			->willReturn('21 Dec 2027');
+
+		$template = $this->createTemplate(
+			'files_sharing.RecipientNotification',
+			[
+				'filename' => 'document.pdf',
+				'initiator' => 'Erika Mustermann',
+				'expiration' => $expiration,
+				'link' => $link,
+			],
+		);
+
+		$template->addHeader();
+		$template->addHeading(
+			'Erika Mustermann shared document.pdf with you',
+		);
+		$template->addBodyText(htmlspecialchars($note), $note);
+		$template->addBodyButton('Open share', $link);
+
+		$html = $template->renderHtml();
+		$text = $template->renderText();
+
+		foreach ([$html, $text] as $content) {
+			self::assertStringContainsString($note, $content);
+			self::assertStringContainsString(
+				'This share is valid until 21 Dec 2027 at midnight',
+				$content,
+			);
+			self::assertStringContainsString($link, $content);
+		}
+
+		self::assertStringContainsString('Note:', $html);
+		self::assertStringContainsString('Expiration:', $html);
+
+		$this->assertCompleteHtml($html);
+	}
+
+	public function testWelcomeInlineImages(): void {
+		$content = 'test-image';
+		$imagePath = $this->createTemporaryLogo($content);
+
+		try {
+			$template = $this->getMockBuilder(EMailTemplate::class)
+				->setConstructorArgs([
+					$this->defaults,
+					$this->urlGenerator,
+					$this->l10nFactory,
+					null,
+					null,
+					'settings.Welcome',
+					['displayname' => 'Max Mustermann'],
+				])
+				->onlyMethods(['resolveLogoPath', 'resolveImagePath'])
+				->getMock();
+
+			$template->method('resolveLogoPath')
+				->willReturn($imagePath);
+			$template->method('resolveImagePath')
+				->willReturn($imagePath);
+
+			$template->setLanguage('en');
+			$template->addHeader();
+			$template->addHeading('Welcome');
+			$template->addBodyText('Welcome to MagentaCLOUD');
+
+			$regularHtml = $template->renderHtml();
+			$html = $template->renderHtmlWithInlineImages();
+			$images = $template->getInlineImages();
+
+			$expectedImages = [
+				'logo',
+				'checkmark',
+				'mobile',
+				'computer',
+				'welcome-banner',
+			];
+
+			self::assertCount(5, $images);
+			self::assertEqualsCanonicalizing(
+				$expectedImages,
+				array_column($images, 'name'),
+			);
+
+			foreach ($expectedImages as $name) {
+				self::assertStringContainsString(
+					'src="cid:' . $name . '"',
+					$html,
+				);
+			}
+
+			foreach ($images as $image) {
+				self::assertSame($content, $image['content']);
+				self::assertSame('image/png', $image['mimeType']);
+			}
+
+			self::assertSame(
+				4,
+				substr_count($html, 'src="cid:checkmark"'),
+			);
+			self::assertSame($regularHtml, $template->renderHtml());
+			self::assertSame($html, $template->renderHtmlWithInlineImages());
+			self::assertSame($images, $template->getInlineImages());
+
+			$this->assertCompleteHtml($html);
+		} finally {
+			unlink($imagePath);
+		}
 	}
 
 	public function testInlineImagesWithoutHeader(): void {

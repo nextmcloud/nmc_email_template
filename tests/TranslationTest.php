@@ -91,6 +91,18 @@ class TranslationTest extends TestCase {
 						continue;
 					}
 
+					// Translations obtained from sharebymail belong to
+					// that app, not to nmc_email_template.
+					$receiver = $tokens[$i - 1] ?? null;
+
+					if (
+						is_array($receiver)
+						&& $receiver[0] === T_VARIABLE
+						&& $receiver[1] === '$shareL10n'
+					) {
+						continue;
+					}
+
 					$literal = $argument[1];
 					$value = substr($literal, 1, -1);
 

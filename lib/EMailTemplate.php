@@ -836,7 +836,6 @@ EOF;
 			case 'sharebymail.OwnerPasswordNotification':
 				$this->addPasswordMailBodyText($text, $plainText);
 				return;
-
 			case 'settings.Welcome':
 				$this->appendTemplateOnce(
 					'welcome',
