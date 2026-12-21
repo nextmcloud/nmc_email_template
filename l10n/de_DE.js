@@ -47,7 +47,7 @@ OC.L10N.register(
     "You have shared": "Sie haben",
     "items. You can manage your shares with one click.": "Inhalte geteilt. Mit einem Klick können Sie Ihre Freigaben verwalten.",
     "My share": "Meine geteilten Inhalte",
-    "Quota warning": "Kontingentwarnung",
+    "Quota warning": "Speicherplatzwarnung",
     "Storage full": "Speicher voll",
     "Shares": "Freigaben",
     "Storage": "Speicherplatz",

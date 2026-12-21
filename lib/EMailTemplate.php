@@ -369,8 +369,24 @@ EOF;
 
 		return [
 			'used' => $used,
-			'quota' => [round($quotaGb), 'GB'],
+			'quota' => $quotaGb < 1
+				? [round($quotaBytes / 1024 ** 2, 1), 'MB']
+				: [round($quotaGb, 1), 'GB'],
 		];
+	}
+
+	private function formatQuotaValue(int|float|string $value): string {
+		$language = strtolower(
+			str_replace(
+				'-',
+				'_',
+				$this->getL10n()->getLanguageCode(),
+			),
+		);
+
+		return $language === 'de' || str_starts_with($language, 'de_')
+			? str_replace('.', ',', (string)$value)
+			: (string)$value;
 	}
 
 	private function renderShareRecipientMail(): void {
@@ -930,13 +946,13 @@ EOF;
 					'quota_warning.php',
 					[
 						'usedValue' => $this->escape(
-							(string)$usedSpace[0],
+							$this->formatQuotaValue($usedSpace[0]),
 						),
 						'usedUnit' => $this->escape(
 							(string)$usedSpace[1],
 						),
 						'quotaValue' => $this->escape(
-							(string)$quota[0],
+							$this->formatQuotaValue($quota[0]),
 						),
 						'quotaUnit' => $this->escape(
 							(string)$quota[1],
