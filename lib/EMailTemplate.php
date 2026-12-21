@@ -151,11 +151,11 @@ EOF;
 EOF;
 
 	private string $shareNoteHeading = <<<EOF
-<h1 style="margin:20px 0 10px;padding:0 0 0 24px;color:#191919;font-family:TeleNeo,sans-serif;font-size:16px;font-weight:400;line-height:1.3;text-align:left;word-wrap:normal">%s:</h1>
+<h1 style="margin:20px 0 10px;padding:0 24px;color:#191919;font-family:TeleNeo,sans-serif;font-size:16px;font-weight:400;line-height:1.3;text-align:left;word-wrap:normal">%s:</h1>
 EOF;
 
 	private string $shareNoteBodyBegin = <<<EOF
-<div class="content" style="font-size:16px;font-family:TeleNeo,sans-serif;color:#191919;padding:0 0 0 24px;margin-bottom:80px;">
+<div style="box-sizing:border-box;font-size:16px;font-family:TeleNeo,sans-serif;color:#191919;padding:0 24px 48px;">
 EOF;
 
 	private ?IL10N $nmcL10n = null;
@@ -692,6 +692,11 @@ EOF;
 
 			case 'defaultShareProvider.sendNote':
 			case 'shareByMail.sendNote':
+				// ShareByMailProvider already escapes its HTML heading.
+				if ($this->emailId === 'shareByMail.sendNote') {
+					$title = htmlspecialchars_decode($title, ENT_QUOTES);
+				}
+
 				$this->htmlBody .= vsprintf(
 					$this->shareNoteHeading,
 					[$this->escape($title)],
@@ -1199,7 +1204,19 @@ EOF;
 			return;
 		}
 
-		if (!$this->suppressCoreButtons()) {
+		if ($this->isShareNoteMail()) {
+			$this->ensureBodyListClosed();
+			$this->ensureBodyIsOpened();
+
+			$escapedUrl = $this->escape($url);
+			$escapedText = $this->escape($text);
+
+			$this->htmlBody .= <<<EOF
+<p style="margin:24px 0 0;">
+	<a href="{$escapedUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#e20074;color:#fff;text-decoration:none;border-radius:8px;padding:12px 24px;font-size:12px;font-weight:bold;">{$escapedText}</a>
+</p>
+EOF;
+		} elseif (!$this->suppressCoreButtons()) {
 			parent::addBodyButton($text, $url, $plainText);
 
 			return;
